@@ -1,0 +1,61 @@
+# Builds real history fast, for when there's no time to wait for the schedule (D40). Each round makes a commit,
+# runs the tests workflow twice on it and waits for both runs to finish. Round break-at plants the pricing break
+# and prints its SHA in the job summary, because the eval needs it.
+name: burst
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Commits to make
+        default: '12'
+      break-at:
+        description: Round that breaks the pricing test (0 for none, e.g. on a second burst)
+        default: '6'
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  burst:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ROUNDS: ${{ inputs.rounds }}
+      BREAK_AT: ${{ inputs.break-at }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Commit and test, round by round
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in $(seq 1 "$ROUNDS"); do
+            git pull --rebase --quiet origin main
+            date -u +%Y-%m-%dT%H:%M:%SZ > heartbeat.txt
+            msg="burst round $i"
+            if [ "$i" = "$BREAK_AT" ]; then
+              sed -i 's/(amount + Number.EPSILON)/amount/' src/pricing.ts
+              msg="Simplify rounding"
+            fi
+            git add -A
+            git commit -q -m "$msg"
+            git push -q origin HEAD:main
+            sha=$(git rev-parse HEAD)
+            if [ "$i" = "$BREAK_AT" ]; then echo "Planted break: $sha" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+            last=$(gh run list --workflow tests.yml --limit 1 --json databaseId --jq '.[0].databaseId // 0')
+            gh workflow run tests.yml --ref main
+            gh workflow run tests.yml --ref main
+            # Wait for the two new runs to show up and finish (up to 30 minutes).
+            for t in $(seq 1 90); do
+              sleep 20
+              statuses=$(gh run list --workflow tests.yml --event workflow_dispatch --limit 5 --json databaseId,status \
+                --jq "[.[] | select(.databaseId > $last)] | map(.status) | join(\" \")")
+              started=$(wc -w <<< "$statuses")
+              finished=$(grep -o completed <<< "$statuses" | wc -l || true)
+              if [ "$started" -ge 2 ] && [ "$finished" -ge 2 ]; then break; fi
+            done
+            echo "round $i of $ROUNDS: tested ${sha:0:7}" | tee -a "$GITHUB_STEP_SUMMARY"
+          done

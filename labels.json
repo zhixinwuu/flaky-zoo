@@ -1,0 +1,18 @@
+{
+  "note": "Expected classification for every planted test. Change planted behaviour only in commits that also update this file.",
+  "tests": {
+    "src/random.test.ts > random > fails about 10% of the time": "flaky",
+    "src/random.test.ts > random > fails about 3% of the time": "flaky",
+    "src/timing.test.ts > timing > race: timer fires within budget": "flaky",
+    "src/timing.test.ts > timing > mock server answers before the timeout": "flaky",
+    "src/order.test.ts > order > starts at zero": "flaky",
+    "src/pricing.test.ts > pricing > rounds half up": "broken",
+    "default": "stable"
+  },
+  "breaks": [
+    {
+      "test": "src/pricing.test.ts > pricing > rounds half up",
+      "how": "A commit removes the Number.EPSILON fix from roundCents, so roundCents(1.005) gives 1 instead of 1.01. The burst workflow makes this commit and prints its SHA. Pass that SHA to the eval with --break-sha. The local simulation does the same at its commit 8."
+    }
+  ]
+}

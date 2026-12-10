@@ -1,0 +1,24 @@
+name: Flakeboard report
+description: Upload JUnit results to Flakeboard and fail the job only on failures that are not quarantined.
+inputs:
+  url:
+    description: Flakeboard base URL
+    required: true
+  token:
+    description: The repo's upload token (store it as a secret)
+    required: true
+  files:
+    description: Glob for JUnit XML files
+    default: '**/junit*.xml'
+  matrix:
+    description: Pass toJSON(matrix) so matrix legs are kept apart
+    default: ''
+  test-step-outcome:
+    description: Pass steps.<test step id>.outcome, so a crashed test step can't pass the gate
+    required: true
+  allow-empty:
+    description: Pass when no JUnit files are found
+    default: 'false'
+runs:
+  using: node24
+  main: dist/index.js

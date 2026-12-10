@@ -1,0 +1,42 @@
+# Runs the planted suite three times per job on Linux and Windows and reports to Flakeboard (docs/sample-repo.md).
+# Twice an hour, off the top of the hour because GitHub delays schedules most at :00.
+name: tests
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - id: tests
+        continue-on-error: true
+        shell: bash
+        run: |
+          status=0
+          for i in 1 2 3; do JUNIT_FILE=reports/junit-$i.xml npx vitest run || status=1; done
+          exit $status
+      - uses: ./.github/actions/flakeboard-report
+        if: always()
+        with:
+          url: ${{ vars.FLAKEBOARD_URL }}
+          token: ${{ secrets.FLAKEBOARD_TOKEN }}
+          files: reports/junit-*.xml
+          matrix: ${{ toJSON(matrix) }}
+          test-step-outcome: ${{ steps.tests.outcome }}
